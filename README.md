@@ -177,9 +177,6 @@ timing difference compared to the baseline.
 Other tested usernames show timing behavior statistically
 similar to the baseline and are classified as `likely_invalid`.
 
-Note: These results are illustrative. Timing-based findings
-should be manually verified and should not be treated as
-definitive proof of username validity.
 ---
 
 ## Command-Line Arguments
