@@ -160,6 +160,26 @@ timing-enum-analyzer \
   --yes-i-am-authorized
 ```
 
+
+---
+## Example Output
+
+The following example demonstrates how the tool analyzes
+login response times and identifies potential timing-based
+username enumeration vulnerabilities.
+
+![Timing Analysis Results](example.png)
+
+In this example, the tool identifies `admin` as a
+`likely_valid_username` based on a statistically significant
+timing difference compared to the baseline.
+
+Other tested usernames show timing behavior statistically
+similar to the baseline and are classified as `likely_invalid`.
+
+**Note:** These results are illustrative. Timing-based findings
+should be manually verified and should not be treated as
+definitive proof of username validity.
 ---
 
 ## Command-Line Arguments
