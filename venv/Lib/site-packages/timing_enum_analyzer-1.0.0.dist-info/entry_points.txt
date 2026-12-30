@@ -1,0 +1,2 @@
+[console_scripts]
+timing-enum-analyzer = timing_enum_analyzer.cli:main

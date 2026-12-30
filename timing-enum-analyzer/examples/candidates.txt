@@ -1,0 +1,7 @@
+# One username per line. Lines starting with # are ignored.
+admin
+administrator
+john.doe
+jane.smith
+test
+support

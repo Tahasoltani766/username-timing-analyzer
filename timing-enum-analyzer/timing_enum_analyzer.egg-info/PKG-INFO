@@ -1,0 +1,197 @@
+Metadata-Version: 2.4
+Name: timing-enum-analyzer
+Version: 1.0.0
+Summary: Timing-based username enumeration analyzer for authorized penetration testing
+Author: Your Name
+License: MIT
+Requires-Python: >=3.9
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: httpx>=0.27.0
+Requires-Dist: rich>=13.7.0
+Dynamic: license-file
+
+# Timing Enum Analyzer
+
+ابزار خط‌فرمان (CLI) برای تحلیل آماری **حملات تایمینگ (Timing Attack)** روی فرم‌های لاگین، به‌منظور تشخیص اینکه آیا یک endpoint لاگین دچار **آسیب‌پذیری User Enumeration از طریق زمان پاسخ** هست یا نه.
+
+> ⚠️ **این ابزار فقط برای تست نفوذ مجاز (Authorized Penetration Testing) طراحی شده است.**
+> استفاده از آن روی سیستم‌هایی که مجوز کتبی برای تست آن‌ها ندارید، در اکثر کشورها جرم است. مسئولیت استفاده از این ابزار کاملاً بر عهده کاربر است.
+
+---
+
+## ایده و روش‌شناسی
+
+در بسیاری از پیاده‌سازی‌های ناامن احراز هویت، زمان پاسخ سرور به یک درخواست لاگین بسته به اینکه **یوزرنیم وجود داشته باشد یا نه** متفاوت است (مثلاً به‌خاطر اینکه هش کردن پسورد فقط وقتی یوزرنیم پیدا بشه انجام می‌شه).
+
+به‌جای تکیه بر یک عدد ثابت (مثلاً "اگر بالای ۱۵۰ms بود یعنی یوزرنیم معتبره")، این ابزار:
+
+1. یک **baseline آماری** از چند یوزرنیم که مطمئناً وجود ندارند می‌سازد.
+2. هر یوزرنیم کاندید را چندین بار (نه یک‌بار) تست می‌کند تا نویز شبکه خنثی بشه.
+3. با استفاده از **Welch's t-test** و **Cohen's d** تشخیص می‌دهد که آیا اختلاف زمانی مشاهده‌شده از نظر آماری معنادار است یا صرفاً نویز تصادفی.
+
+این یعنی threshold به‌صورت **adaptive** از داده‌های واقعی هر هدف استخراج می‌شود، نه یک عدد hardcode شده.
+
+---
+
+## معماری پروژه
+
+```
+timing_enum_analyzer/
+├── cli.py            # ورودی CLI، پردازش آرگومان‌ها، ارکستراسیون کلی
+├── config.py         # دیتاکلاس‌های TargetConfig و RunConfig
+├── http_client.py    # ارسال درخواست لاگین + اندازه‌گیری دقیق زمان (و پشتیبانی CSRF)
+├── rate_limiter.py   # تاخیر تصادفی بین درخواست‌ها (jitter) برای کاهش نویز و ریسک لاک‌اوت
+├── sampler.py         # نمونه‌گیری تکراری برای هر یوزرنیم + warm-up + تشخیص توقف اضطراری
+├── analyzer.py        # هسته آماری: حذف outlier، t-test، Cohen's d، تصمیم‌گیری نهایی
+└── reporter.py        # خروجی جدولی رنگی (rich)، JSON، CSV
+```
+
+جریان اجرا:
+
+```
+CLI آرگومان‌ها را می‌خواند
+   │
+   ▼
+Sampler.run_baseline()  ──▶  چند یوزرنیم فیک را N بار تست می‌کند
+   │
+   ▼
+TimingAnalyzer ساخته می‌شود (baseline mean/stdev محاسبه می‌شود)
+   │
+   ▼
+Sampler.run_candidates() ──▶ هر یوزرنیم کاندید را N بار تست می‌کند
+   │
+   ▼
+TimingAnalyzer.analyze() برای هر کاندید ──▶ verdict آماری
+   │
+   ▼
+Reporter خروجی را چاپ/ذخیره می‌کند
+```
+
+---
+
+## نصب
+
+```bash
+git clone https://github.com/<your-username>/timing-enum-analyzer.git
+cd timing-enum-analyzer
+
+python3 -m venv venv
+source venv/bin/activate   # ویندوز: venv\Scripts\activate
+
+pip install -r requirements.txt
+pip install -e .
+```
+
+بعد از نصب، دستور `timing-enum-analyzer` در دسترس خواهد بود. در غیر این‌صورت می‌توانید مستقیماً اجرا کنید:
+
+```bash
+python -m timing_enum_analyzer.cli --help
+```
+
+---
+
+## استفاده
+
+### مثال پایه
+
+```bash
+timing-enum-analyzer \
+  --url https://target.example.com/login \
+  --username-field username \
+  --password-field password \
+  --users-file examples/candidates.txt \
+  --baseline-users zzz_fake_user_1 zzz_fake_user_2 zzz_fake_user_3 \
+  --samples 25 \
+  --baseline-samples 60 \
+  --min-delay 0.3 --max-delay 0.8 \
+  --yes-i-am-authorized
+```
+
+### با CSRF token
+
+اگر فرم لاگین نیاز به CSRF token داره که باید قبلش از یک صفحه GET بگیری:
+
+```bash
+timing-enum-analyzer \
+  --url https://target.example.com/login \
+  --csrf-url https://target.example.com/login \
+  --csrf-field csrf_token \
+  --csrf-regex 'name="csrf_token" value="([^"]+)"' \
+  --users-file examples/candidates.txt \
+  --baseline-users zzz_fake_1 zzz_fake_2 \
+  --yes-i-am-authorized
+```
+
+### عبور از پروکسی Burp Suite (برای بررسی دستی هم‌زمان)
+
+```bash
+timing-enum-analyzer \
+  --url https://target.example.com/login \
+  --proxy http://127.0.0.1:8080 \
+  --insecure \
+  --users-file examples/candidates.txt \
+  --baseline-users zzz_fake_1 zzz_fake_2 \
+  --yes-i-am-authorized
+```
+
+### خروجی JSON برای گزارش
+
+```bash
+timing-enum-analyzer \
+  --url https://target.example.com/login \
+  --users-file examples/candidates.txt \
+  --baseline-users zzz_fake_1 zzz_fake_2 \
+  --output-format json \
+  --output-file results.json \
+  --yes-i-am-authorized
+```
+
+---
+
+## توضیح آرگومان‌های مهم
+
+| آرگومان | توضیح |
+|---|---|
+| `--url` | آدرس endpoint لاگین |
+| `--username-field` / `--password-field` | نام فیلدهای فرم |
+| `--users-file` | فایل متنی، یک یوزرنیم کاندید در هر خط |
+| `--baseline-users` | چند یوزرنیم که می‌دانید وجود ندارند (برای ساخت baseline) |
+| `--samples` | تعداد تکرار اندازه‌گیری برای هر یوزرنیم کاندید |
+| `--baseline-samples` | تعداد کل اندازه‌گیری‌های baseline (بین یوزرنیم‌های فیک تقسیم می‌شود) |
+| `--min-delay` / `--max-delay` | بازه تاخیر تصادفی بین درخواست‌ها (ثانیه) — برای کاهش ریسک لاک‌اوت/WAF |
+| `--z-threshold`, `--p-threshold`, `--effect-size` | آستانه‌های آماری برای تصمیم‌گیری نهایی |
+| `--no-abort-on-status-change` | غیرفعال‌کردن توقف خودکار وقتی status code سرور تغییر می‌کند (مثلاً لاک‌اوت) |
+| `--yes-i-am-authorized` | **اجباری** — تأیید اینکه مجوز تست این هدف را دارید |
+
+خروجی هر یوزرنیم شامل `verdict` است:
+
+- `likely_valid_username` — اختلاف زمانی از نظر آماری معنادار و قابل‌توجه است
+- `likely_invalid` — رفتار زمانی مشابه baseline است
+- `inconclusive` — داده کافی/قطعی برای نتیجه‌گیری نیست (نیاز به نمونه بیشتر)
+
+> نتایج این ابزار **سرنخ (indicator)** هستند، نه اثبات قطعی. همیشه قبل از درج در گزارش نهایی پن‌تست، نتایج `likely_valid_username` را با روش دیگری (مثلاً پیام خطای متفاوت، تفاوت در response body) دستی تایید کنید.
+
+---
+
+## ملاحظات اخلاقی و امنیتی
+
+- این ابزار حجم بالایی از درخواست‌های لاگین تولید می‌کند و ممکن است باعث **lockout حساب کاربری**، فعال شدن **WAF/Rate limiting**، یا هشدار در **SIEM** تیم امنیتی هدف شود.
+- همیشه در چارچوب **Rules of Engagement** مشخص‌شده با مشتری/کارفرما عمل کنید.
+- از `--min-delay`/`--max-delay` مناسب و تعداد sample معقول استفاده کنید تا ریسک اختلال در سرویس را کاهش دهید.
+- پرچم `--yes-i-am-authorized` یک یادآوری است، نه یک کنترل امنیتی واقعی — مسئولیت نهایی با کاربر است.
+
+---
+
+## توسعه بیشتر (Roadmap)
+
+- [ ] اجرای موازی (concurrency واقعی) با کنترل نرخ یکپارچه
+- [ ] پشتیبانی از multi-step login (مثلاً OAuth/SSO redirect chains)
+- [ ] تشخیص خودکار الگوی لاک‌اوت بر اساس IP/یوزرنیم
+- [ ] افزودن تست Mann-Whitney U به‌عنوان جایگزین ناپارامتریک t-test
+
+---
+
+## License
+
+MIT — به فایل [LICENSE](LICENSE) مراجعه کنید.
