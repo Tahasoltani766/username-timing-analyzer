@@ -65,7 +65,7 @@ Reporter
 
 ```bash
 git clone https://github.com/Tahasoltani766/username-timing-analyzer.git
-cd timing-enum-analyzer
+cd username-timing-analyzer/timing-enum-analyzer
 ```
 
 ### 2. Create and activate a virtual environment
